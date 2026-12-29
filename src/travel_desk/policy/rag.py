@@ -89,6 +89,7 @@ def refusal_text(version: str) -> str:
 @dataclass(frozen=True)
 class Chunk:
     id: str  # "<version>#<n>", stable for a given document
+    #条款
     clause: str
     heading: str
     quote: str
@@ -188,7 +189,7 @@ def _ranking(scores: list[float]) -> list[int]:
 
 
 def rrf(rankings: list[list[int]], k: int = RRF_K) -> dict[int, float]:
-    """Reciprocal rank fusion score of every index that appears in any ranking."""
+    """Equal-weight reciprocal rank fusion: only ranks are used, raw scores never mixed."""
     fused: dict[int, float] = {}
     for ranking in rankings:
         for rank, index in enumerate(ranking, start=1):
@@ -333,13 +334,24 @@ def clause_links(rules: Iterable[dict[str, Any]]) -> dict[str, list[str]]:
 
 
 def with_supplements(retrieval: Retrieval, chunks: list[Chunk], links: dict[str, list[str]]) -> Retrieval:
+    #检索器拿到的chunks
     present = {hit.chunk for hit in retrieval.hits}
+    #需要额外补充以保证chunk'内容连贯性的的chunks
     extra: list[Chunk] = []
+
     for hit in retrieval.hits:
+        #为了尽可能保证片段内容连贯性不被破坏，引入links字典，里面放入必须一起读的条款号
+        # eg：必须连读的clause为001和002。已知chunk-01->001，chunk-03->002，检索器拿到的chunks有：chunk-01
+        # eg：当hit.chunck轮到chunk-01时，clause为[001,002]
         for clause in links.get(hit.chunk.clause, []):
+            #eg：当clause为001时，下面循环中的不会进入if分支
+            #eg：当clause为002时，进入if分支
+            #遍历所有条款的chunks
             for chunk in chunks:
+                #遍历所有chunk，寻找claues为002的chunk。这时遍历到chunk-03,发现其对应的clause为clause-02，就将chunk-03追加到extra补充数组中。
                 if chunk.clause == clause and chunk not in present and chunk not in extra:
                     extra.append(chunk)
+    #extra[:MAX_SUPPLEMENTS]最多支持补充MAX_SUPPLEMENTS个chunk
     return replace(retrieval, supplements=tuple(extra[:MAX_SUPPLEMENTS]))
 
 
@@ -351,16 +363,21 @@ class Retriever:
             raise ValueError("vector/hybrid retrieval needs an embedder")
         self.mode = mode
         self.embedder = embedder
+        # 初始化-indexes为空字典
         self._indexes: dict[tuple[str, str], Index] = {}
 
+    # 建库
     def index(self, version: str, document_hash: str, document: PolicyDocument) -> Index:
         key = (version, document_hash)
+        #如果传入的key不在已有的_indexes字典里
         if key not in self._indexes:
             chunks = chunk_document(version, document)
+            #BM25为后续的稀疏检索建库
+            #document进行chunk后，存入到字典里，最后返回该key对应的value值
             self._indexes[key] = Index(version, document_hash, chunks,
                                        BM25([tokenize(c.search_text) for c in chunks]))
         return self._indexes[key]
-
+    #embeding为后续的稠密检索建库
     async def _vectors(self, index: Index) -> list[list[float]]:
         async with index.lock:
             if index.vectors is None:
@@ -368,7 +385,7 @@ class Retriever:
                 index.vectors = await self.embedder.embed([c.search_text for c in index.chunks],
                                                           purpose="policy_embedding")
         return index.vectors
-
+    #real模式下，search方法采用稀疏检索+稠密检索混合的混合检索
     async def search(self, index: Index, question: str, *, k: int = TOP_K) -> Retrieval:
         terms = tokenize(question)
         bm25 = index.bm25.scores(terms)
@@ -376,15 +393,28 @@ class Retriever:
             order, scores = [i for i in _ranking(bm25) if bm25[i] > 0], bm25
         else:
             assert self.embedder is not None
+            #对政策文档向量化
             vectors = await self._vectors(index)
+            #对用户query向量化
             query = (await self.embedder.embed([question], purpose="policy_query_embedding"))[0]
+            #给每个政策文档的向量vector都匹配上用户query，并以cos函数计算vector和query的相似度，最后把分数返回给dense数组
             dense = [cosine(query, v) for v in vectors]
             if self.mode == "vector":
                 order, scores = _ranking(dense), dense
+            #real模式下，进入该条件分支
             else:
+                ## 一级融合（仅 hybrid 模式）：稀疏 BM25 排名 + 稠密向量排名，等权 RRF；
+
+                # bm25数组和dense数组已经按照不同的相似度计算函数计算出分数score，并存到了各自的数组中，按降序排序。各个数组中score在数组中的位置即为排名rank
+                # 现在有两路召回，rrf会按照各个数组内的排名rank，对两路融合，不混合两路的原始分数。最终算出rrf融合后的分值
+
+                #开始rrf排序
                 fused = rrf([_ranking(bm25), _ranking(dense)])
+                #取出rrf分值存入数组scores
                 scores = [fused.get(i, 0.0) for i in range(len(index.chunks))]
+                #对分数数组scores降序处理
                 order = _ranking(scores)
+        #每个hit里包含了chunk片段，rank排名，rrf对应的排名分数score。这里的k默认为5，所以最终返回hits中的前5条
         hits = [Hit(index.chunks[i], rank, round(scores[i], 6))
                 for rank, i in enumerate(order[:k], start=1)]
         return Retrieval(self.mode, hits, terms)
@@ -419,30 +449,44 @@ class Answerer(Protocol):
 
 def finalize(draft: Draft, retrieval: Retrieval, version: str) -> Answer:
     """Code-side judgement of a draft: only shown chunks can be cited; no citation → refusal."""
+    # 回答者真实看到的材料清单：{"C1": Chunk1, ...}（hits 在前，supplements 在后）
     shown = dict(retrieval.shown())
     cited: list[Chunk] = []
     dropped: list[str] = []
-    for label in draft.citation_ids:
+    for label in draft.citation_ids:  # 模型声称引用的 C 编号
         chunk = shown.get(label)
-        if chunk is None:
+        if chunk is None:             # 编号不在清单里 → 编造引用，记入 dropped 留档，不算数
             dropped.append(label)
-        elif chunk not in cited:
+        elif chunk not in cited:      # 有效引用 → 去重后收下
             cited.append(chunk)
+    # 能答 = 模型自述能答 且 至少一条有效引用 且 答案非空
     answerable = draft.answerable and bool(cited) and bool(draft.answer.strip())
+    # 模型说能答、被代码否决 → downgraded（评估用来统计幻觉率）
     downgraded = draft.answerable and not answerable
     if not answerable:
+        # 不满足条件一律统一拒答，绝不输出没有依据的答案
         return Answer(False, refusal_text(version), [], dropped, downgraded, draft.generator)
-    return Answer(True, " ".join(draft.answer.split()), cited, dropped, False, draft.generator)
+    # 逐行归一化多余空格，但保留换行；cited 是已核实的 Chunk 对象
+    return Answer(True, preserve_lines(draft.answer), cited, dropped, False, draft.generator)
+
+
+def preserve_lines(text: str) -> str:
+    """Collapse spaces per line but keep line breaks so structured answers stay readable."""
+    lines = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return "\n".join(" ".join(line.split()) for line in lines).strip()
 
 
 class ExtractiveAnswerer:
     name = "fake"
 
     async def draft(self, question: str, version: str, retrieval: Retrieval) -> Draft:
+        #。。。
         if not retrieval.hits or retrieval.hits[0].score <= 0:
             return Draft(False, "", [], FAKE_GENERATOR)
         top = retrieval.hits[0].chunk
+        #BM25和检索器拿到的关键词，这两个集合取交集
         hits = set(tokenize(top.search_text)) & set(retrieval.query_terms)
+        #交集中元素达不到min（）就返回空
         if len(hits) < min(FAKE_MIN_HITS, len(set(retrieval.query_terms))):
             return Draft(False, "", [], FAKE_GENERATOR)
         return Draft(True, f"根据 {version} {top.clause}：{top.quote}", ["C1"], FAKE_GENERATOR)
@@ -489,15 +533,21 @@ class ModelAnswerer:
 class PolicyQA:
     retriever: Retriever
     answerer: Answerer
-
+#重点理解
     async def ask(self, version: str, document_hash: str, document: PolicyDocument, question: str, *,
                   links: dict[str, list[str]] | None = None) -> tuple[Answer, Retrieval]:
+        #建库，返回Index对象
+        #根据元组元素（version,document_hash）这个key值去dict中取出对应的Index对象
         index = self.retriever.index(version, document_hash, document)
+        #with_supplements的参数1为检索器检索命中的chunks的封装对象，参数2为政策的所有chunks，参数3为dict结构，value值保存着必须一起取出的chunks
+        #with_supplements该函数将应该连读的chunks，却没有被检索器命中的chunk补充后再封装
         retrieval = with_supplements(await self.retriever.search(index, question), index.chunks, links or {})
+        #调用模型根据chunks和query进行回答，回答结果暂定为草稿
         draft = await self.answerer.draft(question, version, retrieval)
+        #finalize对草稿做最后的真实性校验，避免模型乱讲
         return finalize(draft, retrieval, version), retrieval
 
-
+#创建政策retriever和回答政策model
 def build_policy_qa(settings: Settings) -> PolicyQA:
     if settings.llm_mode != "real":
         return PolicyQA(Retriever("bm25", None), ExtractiveAnswerer())

@@ -1,0 +1,505 @@
+/* ---------- app shell: Scheme A (desktop top route bar) + Scheme B (mobile bottom dock) ---------- */
+:root {
+  --shell-h: 64px;
+  --shell-line: #f0f0f0;
+  --shell-red: #ff4d4f;
+  --shell-bg: #f5f6f8;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--shell-bg);
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex: none;
+  height: var(--shell-h);
+  padding: 0 20px 0 16px;
+  background: #fff;
+  border-bottom: 1px solid var(--shell-line);
+}
+
+.desk-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.desk-brand img {
+  display: block;
+  width: 32px;
+  height: 32px;
+}
+
+.desk-brand span {
+  color: #1f1f1f;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.app-main {
+  flex: 1;
+  min-width: 0;
+  padding: 20px 24px 32px;
+}
+
+/* ---------- Scheme A: top route bar ---------- */
+.a-nav {
+  display: flex;
+  align-self: stretch;
+  gap: 2px;
+  margin-left: 26px;
+  min-width: 0;
+}
+
+.a-nav-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 6px 6px;
+  border: 0;
+  background: transparent;
+  color: #333;
+  font-family: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.a-nav-core {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 10px;
+  transition: background 0.15s, color 0.15s;
+}
+
+.a-nav-item:hover .a-nav-core {
+  background: #f5f6f8;
+  color: #1677ff;
+}
+
+.a-nav-item.active .a-nav-core {
+  background: #e6f4ff;
+  color: #1677ff;
+  font-weight: 600;
+}
+
+.a-nav-ico {
+  position: relative;
+  display: block;
+  line-height: 0;
+}
+
+.a-nav-ico .anticon {
+  font-size: 18px;
+}
+
+.a-nav-ico .nav-badge {
+  position: absolute;
+  top: -8px;
+  right: -11px;
+}
+
+.a-nav-label {
+  line-height: 1;
+}
+
+.a-nav-item .a-caret {
+  width: 10px;
+  height: 10px;
+  margin-left: -2px;
+  color: #8c8c8c;
+  font-size: 10px;
+}
+
+.a-nav-item.active .a-caret,
+.a-nav-item:hover .a-caret {
+  color: currentColor;
+}
+
+.a-route {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 9px;
+  display: none;
+  border-top: 1.5px dashed #69b1ff;
+}
+
+.a-nav-item.active .a-route {
+  display: block;
+}
+
+.a-plane {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  color: #1677ff;
+  box-shadow: 0 0 0 1px #d6e4ff;
+  transform: translate(-50%, -50%);
+  animation: planeIn 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.a-plane .anticon {
+  font-size: 11px;
+}
+
+@keyframes planeIn {
+  from {
+    opacity: 0;
+    transform: translate(-140%, -50%) scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--shell-red);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  box-sizing: border-box;
+}
+
+.header-right {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+  margin-left: auto;
+}
+
+.session-pill {
+  margin-inline-end: 0 !important;
+}
+
+.user-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1f1f1f;
+  font-family: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.user-menu:hover {
+  background: #f5f6f8;
+}
+
+.user-menu .user-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.user-menu .user-caret {
+  color: #8c8c8c;
+  font-size: 10px;
+}
+
+/* ---------- page-title segmented control (Scheme A only) ---------- */
+.title-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: #f0f2f5;
+  vertical-align: middle;
+}
+
+.title-seg button {
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #4b5563;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.title-seg button:hover {
+  color: #1f1f1f;
+}
+
+.title-seg button.active {
+  background: #fff;
+  color: rgba(0, 0, 0, 0.88);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.title-plain {
+  display: none;
+}
+
+/* ---------- Scheme B: mobile bottom dock + popover (hidden on desktop) ---------- */
+.b-dock,
+.b-pop-scrim,
+.b-pop {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .a-nav {
+    margin-left: 10px;
+  }
+
+  .a-nav-core {
+    gap: 5px;
+    padding: 0 9px;
+  }
+
+  .session-pill {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --shell-h: 52px;
+  }
+
+  .app-header {
+    padding: 0 10px;
+    gap: 4px;
+  }
+
+  .desk-brand {
+    gap: 8px;
+  }
+
+  .desk-brand img {
+    width: 26px;
+    height: 26px;
+  }
+
+  .desk-brand span {
+    font-size: 15px;
+  }
+
+  .a-nav,
+  .session-pill,
+  .user-menu .user-name {
+    display: none;
+  }
+
+  .header-right {
+    gap: 2px;
+  }
+
+  .user-menu {
+    gap: 1px;
+    padding: 2px;
+  }
+
+  .app-main {
+    padding: 6px 0 78px;
+  }
+
+  .title-seg {
+    display: none;
+  }
+
+  .title-plain {
+    display: inline;
+  }
+
+  .b-dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 150;
+    display: flex;
+    align-items: stretch;
+    height: 58px;
+    padding: 0 4px;
+    background: #fff;
+    border-top: 1px solid var(--shell-line);
+  }
+
+  .b-dock-item {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #8c8c8c;
+    font-family: inherit;
+    font-size: 10.5px;
+    line-height: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .b-dock-ico {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 28px;
+    border-radius: 14px;
+    transition: background 0.15s;
+  }
+
+  .b-dock-ico .anticon {
+    font-size: 19px;
+  }
+
+  .b-dock-item.active {
+    color: #1677ff;
+    font-weight: 500;
+  }
+
+  .b-dock-item.active .b-dock-ico {
+    background: #e6f4ff;
+  }
+
+  .b-dock-ico .nav-badge {
+    position: absolute;
+    top: -3px;
+    right: 0;
+  }
+
+  .b-pop-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    background: rgba(15, 23, 42, 0.4);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+
+  .b-pop-scrim.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .b-pop {
+    display: block;
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 68px;
+    z-index: 210;
+    max-width: 420px;
+    margin-inline: auto;
+    padding: 8px;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 12px 36px rgba(15, 23, 42, 0.22);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(12px);
+    transition: opacity 0.18s, transform 0.18s;
+  }
+
+  .b-pop.open {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
+
+  .b-pop-title {
+    padding: 6px 10px 4px;
+    color: #8c8c8c;
+    font-size: 12px;
+  }
+
+  .b-pop-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    height: 46px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #1f1f1f;
+    font-family: inherit;
+    font-size: 15px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .b-pop-item:hover,
+  .b-pop-item.active {
+    background: #f0f6ff;
+    color: #1677ff;
+  }
+
+  .b-pop-item .anticon {
+    font-size: 19px;
+    color: #595959;
+  }
+
+  .b-pop-item.active .anticon,
+  .b-pop-item:hover .anticon {
+    color: #1677ff;
+  }
+}
+
+@media print {
+  .app-header,
+  .b-dock,
+  .b-pop,
+  .b-pop-scrim {
+    display: none !important;
+  }
+}

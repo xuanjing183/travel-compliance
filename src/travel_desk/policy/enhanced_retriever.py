@@ -43,6 +43,10 @@ class EnhancedRetriever:
     async def search_multi(self, index: Index, queries: list[str], *,
                            k_per_query: int = CANDIDATES,
                            k_final: int = CANDIDATES) -> Retrieval:
+        # 二级融合：每条查询路径都调用 base.search；若 base 是 hybrid，那一次调用内部
+        # 已经做过一级融合（BM25 稀疏 + 向量稠密，等权 RRF）。这里再把多路径的“名次”
+        # 用加权 RRF 合并——权重乘在每份排名的贡献 w/(k+rank) 上，而不是对原始分数
+        # 做归一化加权求和。
         ordered: list[str] = []
         for query in queries:
             query = " ".join(str(query).split())
@@ -50,8 +54,9 @@ class EnhancedRetriever:
                 ordered.append(query)
         if not ordered:
             raise ValueError("search_multi needs at least one non-empty query")
-
+        #混合检索（BM25+向量检索+rrf，即稀疏+稠密），并返回hints封装对象们
         paths = [await self.base.search(index, query, k=k_per_query) for query in ordered]
+        #取出query的关键词给到terms
         terms: list[str] = []
         for path in paths:
             for term in path.query_terms:
@@ -76,6 +81,8 @@ class EnhancedRetriever:
         pinned_floor = 1.0 / (RRF_K + self.original_keep)
         synonym_budget = self.synonym_weight if self.use_synonyms else 0.0
         budget = ((len(paths) - 1) * self.rewrite_weight + synonym_budget) / (RRF_K + 1)
+        # scale 保证：无论扩展路径有多少条、权重多大，它们的合计贡献都低于原问
+        # 最低权重（pinned_floor），即原问头部结果永远排在扩展命中之前。
         scale = min(1.0, 0.98 * pinned_floor / budget) if budget else 1.0
         rewrite_weight = self.rewrite_weight * scale
         synonym_weight = self.synonym_weight * scale
@@ -97,6 +104,8 @@ class EnhancedRetriever:
             for hit in path.hits:
                 accumulate(hit.chunk, rewrite_weight / (RRF_K + hit.rank))
 
+        # 额外一路稀疏检索：全部查询词经同义词扩展后再建一份 BM25 排名，
+        # 作为第 n+1 份排名参与加权 RRF（同义词命中可在后面的精排阶段翻盘）。
         expanded = tokenize_with_synonyms(" ".join(ordered)) if self.use_synonyms else []
         if self.use_synonyms:
             synonym_scores = index.bm25.scores(expanded)
@@ -121,6 +130,7 @@ class EnhancedRetriever:
 def query_paths(question: str, plan) -> list[str]:
     """The original question first, then the optimizer's queries (deduplicated)."""
     paths: list[str] = []
+    #原始query如果不在拆分改写后的queries中，则追加到paths
     for query in [question, *plan.queries]:
         query = " ".join(str(query).split())
         if query and query not in paths:

@@ -106,6 +106,7 @@ class Workflow:
     def __init__(self, settings: Settings, *, summarizer: Summarizer | None = None,
                  delivery_fault_hook: DeliveryFault | None = None):
         self.settings = settings
+        #概括差旅安排
         self.summarizer = summarizer or build_summarizer(settings)
         self.delivery_fault_hook = delivery_fault_hook  # test-only (§4.7)
         self._conn: aiosqlite.Connection | None = None

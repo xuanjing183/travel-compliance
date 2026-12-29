@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 AGENT_GENERATOR = "agent:react"
 
-
+#模型输出数据的结构
 class EnhancedAnswerOut(BaseModel):
     """The agent's answer contract; `grounded` separates policy answers from chat."""
 
@@ -68,18 +68,25 @@ class EnhancedAnswerOut(BaseModel):
 SYSTEM_PROMPT = """你是星衡科技差旅制度问答助手，当前制度版本为 {version}。你可以使用 search_policy 工具检索制度原文。
 
 规则：
-1. 任何关于公司差旅制度的问题（住宿/伙食/交通/报销/审批/提前预订/出差时长/其他费用等），必须先调用 search_policy；回答只能依据工具返回的片段，不得使用片段以外的知识或常识推测。
-2. 可能属于公司制度、但未必写在差旅制度里的问题（如年假、加班费、家属同行等），也必须先调用 search_policy 确认；工具没有依据时按第 3 条拒答，不要凭常识回答或给出“建议咨询 HR”之类的替代答案。
-3. 制度回答必须把 grounded 设为 true。citation_ids 只能原样填写工具返回的 citation_id（形如 POL-2@line:13），不得编造或改写；需要组合多个片段时引用全部用到的片段。
-4. 如果工具没有返回相关片段，或片段不足以回答问题：grounded=true、answerable=false、answer 留空、citation_ids 为空，不要猜测，也不要用自己的话写“制度里没有”之类的解释。
-5. 只有完全不需要检索制度的寒暄或通用问题（如问候、天气、闲聊），才直接回答，grounded=false、answerable=true、citation_ids 为空，不要调用 search_policy；一旦调用过 search_policy 并回答制度内容，grounded 必须为 true；若只是需要用户补充信息，按第 6 条处理。
-6. 如果问题缺少决定金额或结论的关键信息（目的地、员工级别、出差天数、总金额等），且无法通过列举条款完整回答，只提出一个简短的中文澄清问题：grounded=false、answerable=true、needs_clarification=true、answer 为澄清问题、citation_ids 为空；不要猜测缺失信息。
+1. 任何关于公司差旅制度的问题（住宿/伙食/交通/报销/审批/提前预订/出差时长/其他费用等），必须先调用 search_policy；回答只能依据工具返回的片段，
+不得使用片段以外的知识或常识推测。
+2. 可能属于公司制度、但未必写在差旅制度里的问题（如年假、加班费、家属同行等），也必须先调用 search_policy 确认；工具没有依据时按第 3 条拒答，
+不要凭常识回答或给出“建议咨询 HR”之类的替代答案。
+3. 制度回答必须把 grounded 设为 true。citation_ids 只能原样填写工具返回的 citation_id（形如 POL-2@line:13），不得编造或改写；需要组
+合多个片段时引用全部用到的片段。
+4. 如果工具没有返回相关片段，或片段不足以回答问题：grounded=true、answerable=false、answer 留空、citation_ids 为空，不要猜测，也不要
+用自己的话写“制度里没有”之类的解释。
+5. 只有完全不需要检索制度的寒暄或通用问题（如问候、天气、闲聊），才直接回答，grounded=false、answerable=true、citation_ids 为空，不要调
+用 search_policy；一旦调用过 search_policy 并回答制度内容，grounded 必须为 true；若只是需要用户补充信息，按第 6 条处理。
+6. 如果问题缺少决定金额或结论的关键信息（目的地、员工级别、出差天数、总金额等），且无法通过列举条款完整回答，只提出一个简短的中文澄清问题：
+grounded=false、answerable=true、needs_clarification=true、answer 为澄清问题、citation_ids 为空；不要猜测缺失信息。
 7. confidence 为 0-1 的自评：有直接条款且数值明确时 0.8-1.0，需要组合多个条款推断时 0.5-0.8；拒答、澄清或闲聊为 0。
 8. 回答直接给出结论和关键数值（含单位），不要提及“根据工具/片段编号”等实现细节。"""
 
-TOOL_PROMPT = """检索星衡科技差旅制度原文。凡涉及住宿标准、伙食补贴、交通标准、提前报销、审批与自动通过、出差时长、其他费用等制度问题，必须先调用本工具。输入是一个完整的中文问题；如果有多个子问题，可以分别调用。"""
+TOOL_PROMPT = """检索星衡科技差旅制度原文。凡涉及住宿标准、伙食补贴、交通标准、提前报销、审批与自动通过、出差时长、其他费用等制度问题，必须先
+调用本工具。输入是一个完整的中文问题；如果有多个子问题，可以分别调用。"""
 
-
+#Runtime的context，frozen=ture意味不能被工具以外的东西修改，只可以查看
 @dataclass(frozen=True)
 class AgentAnswer:
     grounded: bool
@@ -165,7 +172,8 @@ _INLINE_CITATION = re.compile(
 
 
 def clean_answer(text: str) -> str:
-    return " ".join(_INLINE_CITATION.sub("", text or "").split())
+    cleaned = _INLINE_CITATION.sub("", text or "").replace("\r\n", "\n").replace("\r", "\n")
+    return "\n".join(" ".join(line.split()) for line in cleaned.split("\n")).strip()
 
 
 def finalize_agent(out: EnhancedAnswerOut, shown: dict[str, Chunk], version: str,
@@ -186,12 +194,12 @@ def finalize_agent(out: EnhancedAnswerOut, shown: dict[str, Chunk], version: str
             # needs no citation and must not be replaced by the canonical refusal.
             return AgentAnswer(False, True, text, [], [], False, generator, tool_calls, queries,
                                **trace, needs_clarification=True)
-        if tool_calls:
-            # The model treated a policy question as chat after searching (usually
-            # writing its own "制度里没有" explanation). Only the delivered refusal
-            # text may answer a policy question without citations.
-            return AgentAnswer(True, False, refusal_text(version), [], [], bool(out.answerable),
-                               generator, tool_calls, queries, **trace)
+        # if tool_calls:
+        #     # The model treated a policy question as chat after searching (usually
+        #     # writing its own "制度里没有" explanation). Only the delivered refusal
+        #     # text may answer a policy question without citations.
+        #     return AgentAnswer(True, False, refusal_text(version), [], [], bool(out.answerable),
+        #                        generator, tool_calls, queries, **trace)
         if not text:
             # The model judged the question out of scope (grounded=false) but had nothing
             # to say. That is a policy refusal, not a model failure: answer 200 with the
@@ -265,26 +273,40 @@ class AgentUsageCallback(AsyncCallbackHandler):
 
 def build_search_tool(*, version: str, question: str, index: Index, enhanced: EnhancedRetriever,
                       optimizer: QueryOptimizer, reranker: CrossEncoderReranker,
-                      links: dict[str, list[str]], trace: ToolTrace) -> BaseTool:
+                      links: dict[str, list[str]], trace: ToolTrace, progress=None) -> BaseTool:
     """One tool instance per request: it closes over the version-specific index and trace."""
-
+    #这个工具实现了：1.query拆分+改写 2.search（）是实现了单query的疏密+稀疏+rrf 3.cross-encoder交叉编码
     @tool("search_policy", description=TOOL_PROMPT)
     async def search_policy(query: str) -> str:
         text = " ".join(str(query or "").split())
         if not text:
             return json.dumps({"version": version, "chunks": [],
                                "message": "查询为空，请传入一个完整的中文问题"}, ensure_ascii=False)
+        started = time.perf_counter()
+        if progress:
+            progress({"stage": "search_start", "query": text, "elapsed_ms": 0})
+        # 检索流水线：改写/拆分(1 次 LLM) → 每条路径混合召回(hybrid 下是 BM25 稀疏 +
+        # 向量稠密的一级等权 RRF) → 多路径加权 RRF(原问钉住) → 交叉编码精排 top3 →
+        # 条款补充 → 生成 citation_id。
+        #1.取出拆分改写后的query
         plan = await optimizer.optimize(text)
+        #paths为原始query+改写queries
         paths = query_paths(text, plan)
+        if progress:
+            progress({"stage": "query_plan", "queries": paths,
+                      "elapsed_ms": int((time.perf_counter() - started) * 1000)})
+        #2.对path里的每个query进行serach（）的BM25+向量检索+rrf得到score，最后对每个query。。。
         candidates = await enhanced.search_multi(index, paths, k_per_query=CANDIDATES,
                                                  k_final=CANDIDATES)
         # The cross-encoder judges the user's actual question, not the rewrite.
+        #3.对候选的chunks进行第三方模型的rerank
         ranked = await reranker.rerank(question, [hit.chunk for hit in candidates.hits],
                                        top_k=RERANK_TOP_K)
         retrieval = Retrieval(
             f"{candidates.mode}+rerank",
             [Hit(item.chunk, rank, round(item.score, 6)) for rank, item in enumerate(ranked, start=1)],
             candidates.query_terms)
+        #4.补充缺失的必须连读的chunks
         retrieval = with_supplements(retrieval, index.chunks, links)
         shown: list[tuple[str, Chunk, str]] = []
         payload: list[dict[str, Any]] = []
@@ -301,6 +323,10 @@ def build_search_tool(*, version: str, question: str, index: Index, enhanced: En
                             "heading": chunk.heading, "quote": chunk.quote,
                             "kind": "supplement", "score": None})
         trace.calls.append(ToolCall(text, retrieval, shown, paths, bool(plan.split and len(paths) > 1)))
+        if progress:
+            progress({"stage": "search_result", "chunks": [
+                {"clause": c.clause, "locator": c.locator, "kind": kind} for _, c, kind in shown],
+                "elapsed_ms": int((time.perf_counter() - started) * 1000)})
         return json.dumps({"version": version, "split": bool(plan.split and len(paths) > 1),
                            "queries": paths, "chunks": payload,
                            "message": ("只能依据上面的片段回答；引用时原样使用 citation_id。"
@@ -319,16 +345,36 @@ class PolicyAgent:
     meter: UsageMeter
 
     async def ask(self, version: str, document_hash: str, question: str, document, *,
-                  links: dict[str, list[str]] | None = None) -> tuple[AgentAnswer, Retrieval]:
+                  links: dict[str, list[str]] | None = None, progress=None,
+                  history: list[dict] | None = None) -> tuple[AgentAnswer, Retrieval]:
+        #1.建库
         index = self.retriever.index(version, document_hash, document)
-        trace = ToolTrace()
+        trace = ToolTrace()#跟踪
+        #2.将rag优化做成tool工具
         search = build_search_tool(version=version, question=question, index=index,
                                    enhanced=self.retriever, optimizer=self.optimizer,
-                                   reranker=self.reranker, links=links or {}, trace=trace)
+                                   reranker=self.reranker, links=links or {}, trace=trace, progress=progress)
+        ##创建rag_agent
+        history = history or []
+        previous_keys = {key for turn in history for key in turn.get('citations', []) if isinstance(key, str)}
+        available = {citation_key(c): c for c in index.chunks}
+        prior_shown = {key: available[key] for key in previous_keys if key in available}
+        prompt = SYSTEM_PROMPT.format(version=version)
+        if prior_shown:
+            prompt += ('\n对同一会话的制度追问，若仅依赖历史中已展示的制度依据，可不重新检索；'
+                       '仍须设置 grounded=true，并在 citation_ids 中填写实际使用的历史引用编号。'
+                       '若历史依据不足以回答，则先调用 search_policy；不能把制度回答当作闲聊。'
+                       '可用历史引用编号：' + '、'.join(prior_shown))
+        messages = []
+        for turn in history:
+            messages.extend([('human', str(turn.get('question', ''))),
+                             ('ai', str(turn.get('answer', '')) + '\n已展示引用：' +
+                              '、'.join(key for key in turn.get('citations', []) if key in prior_shown))])
+        messages.append(('human', question))
         graph = create_react_agent(
             chat_model(self.settings, self.settings.text_model),
             ToolNode([search], handle_tool_errors=False),
-            prompt=SYSTEM_PROMPT.format(version=version),
+            prompt=prompt,
             response_format=EnhancedAnswerOut,
             name="policy_agent",
         )
@@ -336,7 +382,7 @@ class PolicyAgent:
         callback = AgentUsageCallback(self.meter, self.settings.text_model)
         try:
             state = await graph.ainvoke(
-                {"messages": [("human", question)]},
+                {"messages": messages},
                 config={"callbacks": [callback], "recursion_limit": 12})
         except ModelUnavailable:
             raise
@@ -356,16 +402,22 @@ class PolicyAgent:
             raise ModelUnavailable("模型输出无法解析为结构化结果", error_type="ParsingError")
 
         tool_calls = sum(len(getattr(message, "tool_calls", None) or [])
-                         for message in state.get("messages", []))
+                         for message in state.get("messages", [])[len(messages)-1:])
         queries = [call.query for call in trace.calls]
-        answer = finalize_agent(out, trace.shown(), version, self.settings.text_model,
+        answer = finalize_agent(out, {**prior_shown, **trace.shown()}, version, self.settings.text_model,
                                 tool_calls=tool_calls, queries=queries,
                                 split=trace.split, paths=trace.paths())
+        if progress:
+            progress({"stage": "citation_check", "downgraded": answer.downgraded,
+                      "dropped_count": len(answer.dropped_citation_ids),
+                      "citation_count": len(answer.citations)})
         return answer, trace.combined()
 
 
 def build_policy_agent(settings: Settings) -> PolicyAgent:
     meter = UsageMeter.from_settings(settings)
+    # Agent 检索默认 hybrid（config.py 的 agent_retrieval_mode）：每次 search 内部做
+    # 稀疏 BM25 与稠密向量的等权 RRF；传统 /api/policy/ask 走 retrieval_mode，默认 vector。
     base = Retriever(settings.agent_retrieval_mode, DashScopeEmbedder(settings, meter))
     return PolicyAgent(settings=settings, retriever=EnhancedRetriever(base),
                        optimizer=QueryOptimizer(settings, meter),

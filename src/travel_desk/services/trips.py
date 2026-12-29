@@ -79,6 +79,7 @@ def apply_transition(conn: sqlite3.Connection, trip: dict[str, Any], event: Trip
     if unknown:
         raise ValueError(f"not updatable: {sorted(unknown)}")
     assignments = "".join(f", {column} = ?" for column in updates)
+    #差旅线
     cursor = conn.execute(
         f"UPDATE trips SET status = ?, revision = ?, updated_at = ?{assignments}"
         " WHERE id = ? AND status = ? AND revision = ?",
@@ -88,6 +89,7 @@ def apply_transition(conn: sqlite3.Connection, trip: dict[str, Any], event: Trip
     if cursor.rowcount != 1:
         raise ServiceError(409, "CONCURRENT_MODIFICATION", "差旅申请已被其他请求修改，请刷新后重试",
                            {"trip_id": trip["id"]})
+    #
     audit.record(conn, trip_id=trip["id"], revision=step.revision, actor=actor, event_type="status_changed",
                  payload={"from": step.source.value, "to": step.target.value, "event": event.value,
                           "previous_revision": trip["revision"], "revision": step.revision},

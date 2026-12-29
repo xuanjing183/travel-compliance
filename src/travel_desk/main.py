@@ -13,7 +13,9 @@ from travel_desk.api import (
     routes_admin,
     routes_approvals,
     routes_health,
+    routes_evaluation,
     routes_policies,
+    routes_policy_issues,
     routes_reports,
     routes_trips,
     routes_users,
@@ -52,6 +54,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         guard.install()
         app.state.network_guard = guard
         initialize_database(resolved)
+        from travel_desk.services.evaluation_runs import recover as recover_evaluations
+        recover_evaluations(resolved)
+        #open（）创建graph
         workflow = await Workflow(resolved).open()
         # Before serving: abort runs cut off mid-planning, re-drive pending deliveries (IMP-40).
         report = await workflow.recover()
@@ -78,13 +83,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                         resolved.provider_mode,
                                         qweather_api_host=resolved.qweather_api_host))
     warn_live_credential_gaps(resolved)
+
+
     # Replaceable in tests; built from llm_mode (fake / recorded / real).
+    #对话内容抽取填表
     app.state.slot_extractor = build_slot_extractor(resolved)
+    #邀请函识别
     app.state.invitation_extractor = build_invitation_extractor(resolved)
+    #制度入库，LLM抽取
     app.state.rule_extractor = build_rule_extractor(resolved)
-    app.state.policy_qa = build_policy_qa(resolved)
+    app.state.policy_qa = build_policy_qa(resolved)#返回一个Policy_QA
     # Enhanced agent chain; None outside real mode, so /api/policy/ask-agent falls back.
-    app.state.policy_agent = policy_agent.build_agent_engine(resolved)
+    app.state.policy_agent = policy_agent.build_agent_engine(resolved)#返回一个PolicyAgent
 
     @app.middleware("http")
     async def trace_id_middleware(request: Request, call_next):
@@ -100,11 +110,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     install_error_handlers(app)
     app.include_router(routes_health.router)
+    app.include_router(routes_evaluation.router)
     app.include_router(routes_users.router)
     app.include_router(routes_trips.router)
     app.include_router(routes_approvals.router)
     app.include_router(routes_admin.router)
     app.include_router(routes_policies.router)
+    app.include_router(routes_policy_issues.router)
     app.include_router(routes_reports.router)
 
     app.mount("/static", StaticFiles(directory=resolved.static_dir), name="static")

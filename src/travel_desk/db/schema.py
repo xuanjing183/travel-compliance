@@ -1,9 +1,39 @@
 """SQLite schema. Amounts are integer fen; timestamps are UTC RFC 3339 strings."""
 from __future__ import annotations
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS policy_conversations (
+ actor_id TEXT NOT NULL, version TEXT NOT NULL, conversation_id TEXT NOT NULL,
+ document_hash TEXT NOT NULL, revision INTEGER NOT NULL, turns_json TEXT NOT NULL,
+ updated_at TEXT NOT NULL, PRIMARY KEY(actor_id, version, conversation_id)
+);
+CREATE TABLE IF NOT EXISTS policy_issues (
+ id TEXT PRIMARY KEY, trace_id TEXT NOT NULL, actor_id TEXT NOT NULL,
+ question TEXT NOT NULL, version TEXT NOT NULL, reason TEXT NOT NULL,
+ evidence_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
+ created_at TEXT NOT NULL, candidate_id TEXT, resolution_json TEXT,
+ resolved_at TEXT, resolved_by TEXT
+);
+CREATE INDEX IF NOT EXISTS policy_issues_status ON policy_issues(status, created_at);
+CREATE TABLE IF NOT EXISTS eval_runs (
+ id TEXT PRIMARY KEY, set_id TEXT NOT NULL, status TEXT NOT NULL,
+ started_at TEXT NOT NULL, ended_at TEXT, created_by TEXT NOT NULL,
+ config_json TEXT NOT NULL, rows_json TEXT NOT NULL, summary_json TEXT NOT NULL, set_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS eval_candidates (
+ id TEXT PRIMARY KEY, version TEXT NOT NULL, document_hash TEXT NOT NULL,
+ source_json TEXT NOT NULL, candidate_json TEXT NOT NULL, checks_json TEXT NOT NULL,
+ status TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT NOT NULL,
+ reviewed_at TEXT, reviewed_by TEXT, generator_model TEXT NOT NULL, source_question TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS eval_sets (
+ id TEXT PRIMARY KEY, version TEXT NOT NULL, sha256 TEXT NOT NULL, content_json TEXT NOT NULL,
+ created_at TEXT NOT NULL, created_by TEXT NOT NULL, set_no INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS eval_sets_no ON eval_sets(set_no) WHERE set_no > 0;
+
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

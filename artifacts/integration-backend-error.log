@@ -1,0 +1,5 @@
+INFO:     Started server process [45576]
+INFO:     Waiting for application startup.
+2026-12-15 13:42:45,917 INFO travel_desk: startup recovery aborted=0 delivered=0 still_pending=0
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8010 (Press CTRL+C to quit)

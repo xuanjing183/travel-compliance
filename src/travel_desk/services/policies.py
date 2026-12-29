@@ -66,7 +66,7 @@ def visible_version(conn: sqlite3.Connection, version: str, actor: dict[str, Any
         raise _not_found(version)
     return row
 
-
+#依据版本号version从sqlite文件里拿到rules
 def _rules(conn: sqlite3.Connection, version: str) -> list[dict[str, Any]]:
     rows = conn.execute("SELECT * FROM policy_rules WHERE version = ? ORDER BY rowid", (version,)).fetchall()
     rules = []

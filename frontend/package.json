@@ -1,0 +1,30 @@
+{
+  "name": "travel-desk-pro",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:ui": "node check-live.mjs",
+    "check:isolated": "node check-isolated.mjs full",
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173"
+  },
+  "dependencies": {
+    "@ant-design/icons": "6.3.4",
+    "@ant-design/pro-components": "3.1.14-7",
+    "@ant-design/x": "2.9.0",
+    "antd": "6.6.7",
+    "antd-style": "4.1.0",
+    "dayjs": "1.11.23",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.3",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "playwright-core": "^1.66.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0"
+  }
+}

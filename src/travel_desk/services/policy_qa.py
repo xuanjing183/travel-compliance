@@ -9,6 +9,10 @@ with the retrieval mode, the retrieved clauses, the generator and what code drop
 """
 from __future__ import annotations
 
+import json
+import logging
+import sqlite3
+from datetime import datetime, timezone
 from typing import Any
 
 from travel_desk.config import Settings
@@ -22,6 +26,7 @@ from travel_desk.services.policies import VERSION_RE, _document_of, _format_erro
 MAX_QUESTION = 500
 ASK_FIELDS = {"question", "version"}
 AUDIT_QUESTION_CHARS = 200
+logger = logging.getLogger(__name__)
 
 
 def check_ask(body: Any) -> tuple[str, str | None]:
@@ -79,7 +84,7 @@ def _resolve_version(settings: Settings, actor: dict[str, Any], requested: str |
 
 def _audit(settings: Settings, actor: dict[str, Any], *, version: str, requested: str | None,
            question: str, answer, retrieval: Retrieval, trace_id: str,
-           extra: dict[str, Any] | None = None) -> None:
+           extra: dict[str, Any] | None = None, capture_issue: bool = True) -> None:
     payload = {"version": version, "requested_version": requested,
                "question": question[:AUDIT_QUESTION_CHARS],
                "question_truncated": len(question) > AUDIT_QUESTION_CHARS,
@@ -95,9 +100,27 @@ def _audit(settings: Settings, actor: dict[str, Any], *, version: str, requested
     if extra:
         payload.update(extra)
     with db_session(settings.db_path) as conn:
-        audit.record(conn, trip_id=None, revision=None, actor=actor["id"], event_type="policy_question",
+        audit_id = audit.record(conn, trip_id=None, revision=None, actor=actor["id"], event_type="policy_question",
                      payload=payload, trace_id=trace_id,
                      refs=[{"kind": "policy", "id": version}])
+        # Evaluation runs must not create operational issues; clarification is not a failure.
+        if capture_issue and not getattr(answer, 'needs_clarification', False):
+            reason = ('citation_downgraded' if answer.downgraded else
+                      'no_hits' if not answer.answerable and not retrieval.hits else
+                      'unanswerable' if not answer.answerable else None)
+            if reason:
+                try:
+                    conn.execute('SAVEPOINT issue_capture')
+                    conn.execute('INSERT INTO policy_issues '
+                                 '(id,trace_id,actor_id,question,version,reason,evidence_json,created_at) '
+                                 'VALUES (?,?,?,?,?,?,?,?)',
+                                 (audit_id, trace_id, actor['id'], question, version, reason,
+                                  json.dumps(payload, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+                    conn.execute('RELEASE issue_capture')
+                except sqlite3.Error:
+                    conn.execute('ROLLBACK TO issue_capture')
+                    conn.execute('RELEASE issue_capture')
+                    logger.exception('failed to capture policy issue; answer audit retained')
 
 
 def _audit_error(settings: Settings, *, version: str, trace_id: str, stage: str,
@@ -110,7 +133,7 @@ def _audit_error(settings: Settings, *, version: str, trace_id: str, stage: str,
 
 
 async def ask(settings: Settings, engine: PolicyQA, actor: dict[str, Any], body: Any, *,
-              trace_id: str) -> dict[str, Any]:
+              trace_id: str, capture_issue: bool = True) -> dict[str, Any]:
     question, requested = check_ask(body)
     version, document_hash, document, links = _resolve_version(settings, actor, requested)
     try:
@@ -121,5 +144,5 @@ async def ask(settings: Settings, engine: PolicyQA, actor: dict[str, Any], body:
                            {"retryable": exc.retryable, "stage": "policy_qa"}) from None
 
     _audit(settings, actor, version=version, requested=requested, question=question,
-           answer=answer, retrieval=retrieval, trace_id=trace_id)
+           answer=answer, retrieval=retrieval, trace_id=trace_id, capture_issue=capture_issue)
     return _response(version, answer, retrieval)

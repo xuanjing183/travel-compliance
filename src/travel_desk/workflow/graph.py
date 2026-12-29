@@ -81,6 +81,7 @@ def _expect(trip: dict[str, Any], status: TripStatus) -> None:
 
 def _published_rules(settings: Settings) -> RuleSet:
     with read_session(settings.db_path) as conn:
+        #每次插入新policy时，会把旧policy的status设为archived，把新的插入并把status设为publishd。所以根据查询结果只有一条，也就是最新的policy，使用fetchone足够
         row = conn.execute("SELECT version FROM policy_versions WHERE status = 'published'").fetchone()
     if row is None:
         raise WorkflowStateError("no published policy version")
@@ -93,9 +94,11 @@ def build_graph(ctx: GraphContext) -> StateGraph:
     async def validate(state: RunState) -> RunState:
         emit = get_stream_writer()
         trace_id = state["trace_id"]
+        #拿到最新的rules
         rules = _published_rules(settings)
         with db_session(settings.db_path) as conn:
             trip = require_trip(conn, state["trip_id"])
+            #校验当前trip状态是否为VALIDATING，不是就抛异常
             _expect(trip, TripStatus.VALIDATING)
             previous_version = trip["policy_version"]
             update_columns(conn, trip, {"policy_version": rules.version})
@@ -106,9 +109,11 @@ def build_graph(ctx: GraphContext) -> StateGraph:
                                               and previous_version != rules.version)},
                          trace_id=trace_id, refs=[{"kind": "policy", "id": rules.version}])
             trip = require_trip(conn, trip["id"])
+            #三个硬拦截：出发在过去，结束在早于开始，时间超过15天
             blocks = [b.model_dump(mode="json") for b in check_blocks(slot_state(trip).to_slots(), rules,
                                                                        settings.demo_today)]
             if blocks:
+                #apply_transition改变trip的status，发生block事件，此时status：VALIDATING->POLICY_BLOCKED
                 trip = apply_transition(conn, trip, TripEvent.BLOCK, actor="system", trace_id=trace_id,
                                         updates={**PLAN_CLEARED, "blocks_json": dumps(blocks)})
                 audit.record(conn, trip_id=trip["id"], revision=trip["revision"], actor="system",
@@ -117,13 +122,16 @@ def build_graph(ctx: GraphContext) -> StateGraph:
                              refs=[{"kind": "rule", "id": b["rule_id"], "version": b["policy_version"],
                                     "clause": b["clause"]} for b in blocks if b["rule_id"]])
             else:
+                #发生validated事件，此时status：VALIDATING->PLANNING
                 trip = apply_transition(conn, trip, TripEvent.VALIDATED, actor="system", trace_id=trace_id)
         if blocks:
+            #SSE推送
             emit(events.make_event("violations", trip_id=trip["id"], revision=trip["revision"],
                                    trace_id=trace_id,
                                    payload={"violations": [], "approval_reasons": [], "blocks": blocks}))
             emit(events.trip_status(trip, previous=TripStatus.VALIDATING.value, trace_id=trace_id))
             return {"outcome": "blocked", "result": TripStatus.POLICY_BLOCKED.value}
+        # SSE推送
         emit(events.stage(trip, "planning", "正在查询交通、酒店与天气候选", trace_id=trace_id))
         return {"outcome": "plan"}
 
@@ -132,9 +140,11 @@ def build_graph(ctx: GraphContext) -> StateGraph:
         trace_id = state["trace_id"]
         with read_session(settings.db_path) as conn:
             trip = require_trip(conn, state["trip_id"])
+            #发起trip员工的上司
             owner = load_employee(conn, trip["employee_id"])
         _expect(trip, TripStatus.PLANNING)
         version = trip["policy_version"]
+        #拿到最新版本的的rules
         rules = RuleSet.from_rules(version, list_policy_rules(settings.db_path, version))
         slots = slot_state(trip).to_slots()
         snapshot = trip["preference_snapshot"] or {}
@@ -143,6 +153,7 @@ def build_graph(ctx: GraphContext) -> StateGraph:
         # Provider mode switch: demo (default) or live (AUTH-02 required).
         if settings.provider_mode == "live":
             from travel_desk.providers.live import build_live_providers
+            #接入MCP
             transport_p, hotel_p, weather_p = build_live_providers(
                 tavily_api_key=settings.tavily_api_key,
                 kiwi_mcp_url=settings.kiwi_mcp_url,
@@ -155,10 +166,15 @@ def build_graph(ctx: GraphContext) -> StateGraph:
                                   mode="live", faults=frozenset())
         else:
             providers = build_demo_providers(settings.providers_dir, active_faults(settings.db_path))
+        #build_plan():构建交通，酒店，天气计划
         result = await build_plan(slots=slots, rules=rules, role=owner["role"], today=settings.demo_today,
                                   revision=trip["revision"], preferences=preferences, providers=providers)
+        #evaluate_trip():算总价，判违规，出审批理由
         evaluation = evaluate_trip(slots, rules, owner["role"], settings.demo_today, result.choice)
+
+        #总结差旅方案摘要
         summary, summary_error = await make_summary(ctx.summarizer, slots, result.plan)
+        #提取出需要的属性
         plan_json = result.plan.model_copy(update={"summary": summary}).to_json()
         cost = evaluation.cost_breakdown.model_dump(mode="json")
         violations = [v.model_dump(mode="json") for v in evaluation.violations]
@@ -171,6 +187,7 @@ def build_graph(ctx: GraphContext) -> StateGraph:
             _expect(trip, TripStatus.PLANNING)
             revision = trip["revision"]
 
+            # 写 4 类审计
             def record(event_type: str, payload: dict[str, Any], refs: list | None = None) -> None:
                 audit.record(conn, trip_id=trip["id"], revision=revision, actor="system",
                              event_type=event_type,
@@ -193,13 +210,16 @@ def build_graph(ctx: GraphContext) -> StateGraph:
             record("rules_evaluated", {"policy_version": version, "source": "policy",
                                        "outcome": evaluation.outcome,
                                        "violations": violations, "approval_reasons": reasons}, refs)
+            #回写 trip 的 plan/cost/violations/reasons 四列
             update_columns(conn, trip, {"plan_json": dumps(plan_json), "cost_json": dumps(cost),
                                         "violations_json": dumps(violations),
                                         "approval_reasons_json": dumps(reasons)})
+        #提交后 SSE 推 plan（完整方案+费用明细）和 violations
         emit(events.make_event("plan", trip_id=trip["id"], revision=revision, trace_id=trace_id,
                                payload={**plan_json, "cost_breakdown": cost}))
         emit(events.make_event("violations", trip_id=trip["id"], revision=revision, trace_id=trace_id,
                                payload={"violations": violations, "approval_reasons": reasons, "blocks": []}))
+
         if evaluation.outcome == TripStatus.AUTO_APPROVED.value:
             return {"outcome": "auto"}
         if owner["manager_id"] is None:
@@ -227,6 +247,7 @@ def build_graph(ctx: GraphContext) -> StateGraph:
             trip = require_trip(conn, state["trip_id"])
             owner = load_employee(conn, trip["employee_id"])
             previous = trip["status"]
+            #建审批卡
             trip, row = create_approval(conn, trip, owner, trace_id=trace_id)
             card = approval_view(conn, row)
         emit(events.make_event("approval_required", trip_id=trip["id"], revision=trip["revision"],
@@ -236,6 +257,7 @@ def build_graph(ctx: GraphContext) -> StateGraph:
 
     def approval(state: RunState) -> RunState:
         # Side-effect free: re-executed from the top when the run is resumed (RISK-003).
+        #interrupt挂起该节点，并把 checkpoint 落盘，这次运行到此收流。等待后续resume唤醒节点（本项目的resume在engine.py的decide方法中），从该节点的第一行代码继续运行
         decision = interrupt({"trip_id": state["trip_id"], "awaiting": "manager_decision"})
         return {"decision": decision}
 
@@ -243,6 +265,7 @@ def build_graph(ctx: GraphContext) -> StateGraph:
         emit = get_stream_writer()
         d = state["decision"]
         idem = IdemRequest(**d["idem"]) if d.get("idem") else None
+
         outcome = apply_decision(settings, trip_id=state["trip_id"], revision=d["revision"],
                                  approver_id=d["approver_id"], decision=d["decision"],
                                  comment=d.get("comment"),
@@ -282,7 +305,7 @@ def build_graph(ctx: GraphContext) -> StateGraph:
                                     updates=dict(PLAN_CLEARED))
         emit(events.trip_status(trip, previous=TripStatus.PLANNING.value, trace_id=trace_id))
         return {"result": "no_approver"}
-
+    #创建工作流的graph
     graph = StateGraph(RunState)
     graph.add_node("validate", validate)
     graph.add_node("plan", plan)
@@ -292,6 +315,7 @@ def build_graph(ctx: GraphContext) -> StateGraph:
     graph.add_node("decide", decide)
     graph.add_node("deliver", deliver_node)
     graph.add_node("no_approver", no_approver)
+
     graph.add_edge(START, "validate")
     graph.add_conditional_edges("validate", lambda s: s["outcome"], {"blocked": END, "plan": "plan"})
     graph.add_conditional_edges("plan", lambda s: s["outcome"],

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -263,6 +264,7 @@ def _seed_all(conn: sqlite3.Connection, settings: Settings) -> None:
     conn.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES ('seeded_at', ?)", (now,)
     )
+    conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES ('policy_memory_generation',?)", (uuid.uuid4().hex,))
 
 
 def _tracked_files(conn: sqlite3.Connection, settings: Settings) -> list[Path]:
@@ -293,6 +295,8 @@ def reset_demo_data(conn: sqlite3.Connection, settings: Settings) -> None:
         "approvals",
         "outbox_emails",
         "audit_events",
+        "policy_issues",
+        "policy_conversations",
         "image_extractions",
         "uploads",
         "itineraries",

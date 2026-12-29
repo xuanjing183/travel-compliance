@@ -1,0 +1,63 @@
+
+  VITE v7.3.8  ready in 228 ms
+
+  ➜  Local:   http://127.0.0.1:5173/
+  ➜  press h + enter to show help
+13:49:11 [vite] (client) page reload src/pages/Preferences.tsx
+14:03:46 [vite] (client) page reload src/desk.tsx
+14:03:46 [vite] (client) page reload src/main.tsx
+14:04:14 [vite] (client) page reload src/pages/Preferences.tsx
+14:04:14 [vite] (client) page reload src/pages/dashboard/workplace/index.tsx
+14:04:14 [vite] (client) page reload src/pages/list/basic-list/index.tsx
+14:04:14 [vite] (client) page reload src/pages/result/success/index.tsx
+14:04:14 [vite] (client) page reload src/pages/result/fail/index.tsx
+14:04:50 [vite] (client) page reload src/pages/profile/advanced/index.tsx
+14:05:35 [vite] (client) page reload src/pages/Create.tsx
+14:05:35 [vite] (client) page reload src/pages/chatbot/index.tsx
+14:05:59 [vite] (client) page reload src/pages/list/card-list/index.tsx
+14:06:34 [vite] (client) page reload src/pages/Tools.tsx
+14:08:18 [vite] vite.config.ts changed, restarting server...
+14:08:18 [vite] server restarted.
+14:09:15 [vite] (client) page reload src/pages/profile/advanced/index.tsx
+14:09:15 [vite] (client) page reload src/pages/list/basic-list/index.tsx
+14:09:15 [vite] (client) page reload src/pages/Create.tsx
+14:09:15 [vite] (client) page reload src/pages/Preferences.tsx
+14:09:15 [vite] (client) page reload src/api/client.ts
+14:09:15 [vite] vite.config.ts changed, restarting server...
+14:09:15 [vite] (client) page reload src/pages/result/fail/index.tsx
+14:09:15 [vite] (client) page reload src/pages/result/success/index.tsx
+14:09:15 [vite] (client) page reload src/pages/list/basic-list/index.tsx
+14:09:15 [vite] (client) page reload src/pages/chatbot/index.tsx
+14:09:15 [vite] (client) page reload src/main.tsx
+14:09:15 [vite] (client) page reload src/pages/list/card-list/index.tsx
+14:09:15 [vite] (client) page reload src/pages/dashboard/workplace/index.tsx
+14:09:15 [vite] (client) page reload src/pages/profile/advanced/index.tsx
+14:09:15 [vite] (client) page reload src/pages/Tools.tsx
+14:09:15 [vite] (client) page reload src/pages/Create.tsx
+14:09:15 [vite] (client) page reload src/api/stream.ts
+14:09:15 [vite] (client) page reload src/desk.tsx
+14:09:15 [vite] server restarted.
+14:17:54 [vite] (client) page reload src/pages/dashboard/workplace/index.tsx
+14:17:54 [vite] (client) page reload src/pages/Preferences.tsx
+14:17:54 [vite] (client) page reload src/main.tsx
+14:17:54 [vite] (client) page reload src/pages/profile/advanced/index.tsx
+14:17:54 [vite] (client) page reload src/pages/Create.tsx
+14:17:54 [vite] (client) hmr update /src/global.css
+14:18:03 [vite] (client) page reload src/pages/dashboard/workplace/index.tsx
+14:18:03 [vite] (client) page reload src/api/client.ts
+14:18:03 [vite] (client) page reload src/desk.tsx
+14:18:03 [vite] (client) page reload src/pages/Tools.tsx
+14:18:03 [vite] (client) page reload src/pages/chatbot/index.tsx
+14:18:03 [vite] (client) page reload src/pages/list/card-list/index.tsx
+14:18:03 [vite] (client) page reload src/pages/profile/advanced/index.tsx
+14:18:03 [vite] (client) page reload src/main.tsx
+14:18:03 [vite] (client) hmr update /src/global.css
+14:18:03 [vite] (client) page reload src/pages/Preferences.tsx
+14:18:03 [vite] (client) page reload src/pages/Create.tsx
+14:28:22 [vite] (client) page reload src/pages/Tools.tsx
+14:28:22 [vite] (client) page reload src/pages/chatbot/index.tsx
+14:28:22 [vite] vite.config.ts changed, restarting server...
+14:28:22 [vite] server restarted.
+14:30:18 [vite] (client) page reload src/pages/profile/advanced/index.tsx
+14:30:26 [vite] (client) page reload src/pages/Tools.tsx
+14:30:26 [vite] (client) page reload src/pages/profile/advanced/index.tsx

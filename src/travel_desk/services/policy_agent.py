@@ -8,12 +8,13 @@ version and leave the same `policy_question` evidence.
 """
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
 
 from travel_desk.config import Settings
 from travel_desk.llm.dashscope import ModelUnavailable
 from travel_desk.policy.rag import PolicyQA, Retrieval
-from travel_desk.services import policy_qa
+from travel_desk.services import policy_memory, policy_qa
 from travel_desk.services.errors import ServiceError
 
 
@@ -44,26 +45,41 @@ def _response(version: str, answer, retrieval: Retrieval) -> dict[str, Any]:
 
 
 async def ask_agent(settings: Settings, engine, legacy: PolicyQA, actor: dict[str, Any], body: Any, *,
-                    trace_id: str) -> dict[str, Any]:
+                    trace_id: str, progress=None, capture_issue: bool = True) -> dict[str, Any]:
+    body, conversation_id = policy_memory.split_body(body)
     if settings.llm_mode != "real" or engine is None:
-        response = await policy_qa.ask(settings, legacy, actor, body, trace_id=trace_id)
+        response = await policy_qa.ask(settings, legacy, actor, body, trace_id=trace_id, capture_issue=capture_issue)
         response["agent"] = {"mode": "fallback", "llm_mode": settings.llm_mode}
         # The delivered chain only answers policy questions (or refuses), so the
         # agent-contract fields have a single honest value here.
         response["grounded"] = True
         response.setdefault("confidence", 0.0)
         response.setdefault("needs_clarification", False)
+        if conversation_id:
+            response['conversation_id'] = conversation_id
+            response['memory_mode'] = 'unavailable_in_fallback'
         return response
 
     question, requested = policy_qa.check_ask(body)
     version, document_hash, document, links = policy_qa._resolve_version(settings, actor, requested)
     try:
-        answer, retrieval = await engine.ask(version, document_hash, question, document, links=links)
+        kwargs = {"links": links}
+        if progress is not None:
+            kwargs["progress"] = progress
+        if conversation_id:
+            revision, history = policy_memory.load(settings, actor['id'], version, document_hash, conversation_id)
+            kwargs['history'] = history
+        answer, retrieval = await engine.ask(version, document_hash, question, document, **kwargs)
+        if conversation_id:
+            policy_memory.save(settings, actor['id'], version, document_hash, conversation_id,
+                               revision, history, question, answer)
     except ModelUnavailable as exc:
         policy_qa._audit_error(settings, version=version, trace_id=trace_id,
                                stage="policy_agent", exc=exc)
         raise ServiceError(503, "MODEL_UNAVAILABLE", exc.reason,
                            {"retryable": exc.retryable, "stage": "policy_agent"}) from None
+    except sqlite3.Error:
+        raise ServiceError(503, 'CONVERSATION_UNAVAILABLE', '会话记录不可用，请稍后重试') from None
 
     policy_qa._audit(settings, actor, version=version, requested=requested, question=question,
                      answer=answer, retrieval=retrieval, trace_id=trace_id,
@@ -71,5 +87,9 @@ async def ask_agent(settings: Settings, engine, legacy: PolicyQA, actor: dict[st
                             "tool_calls": answer.tool_calls, "queries": answer.queries,
                             "split": answer.split, "paths": answer.paths,
                             "confidence": answer.confidence,
-                            "needs_clarification": answer.needs_clarification})
-    return _response(version, answer, retrieval)
+                            "needs_clarification": answer.needs_clarification}, capture_issue=capture_issue)
+    response = _response(version, answer, retrieval)
+    if conversation_id:
+        response['conversation_id'] = conversation_id
+        response['memory_mode'] = 'sqlite'
+    return response
